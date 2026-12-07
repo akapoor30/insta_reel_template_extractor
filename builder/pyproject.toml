@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "reel-builder"
+version = "0.1.0"
+description = "Fill a reel template with your media"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["pillow"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[tool.ruff]
+line-length = 100

@@ -1,0 +1,9 @@
+-e ../../analyzer
+-e ../../builder
+fastapi
+uvicorn
+python-multipart
+pillow-heif
+httpx
+pytest
+ruff
