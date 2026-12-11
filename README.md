@@ -1,6 +1,6 @@
 # Reel Template Studio
 
-Turn any public Instagram reel into a reusable **template**, then drop in your own photos and videos to make a new reel with the same timing, flash transitions and (optionally) the same on-screen titles and audio.
+Turn any public Instagram reel into a reusable **template**, then drop in your own photos and videos to make a new reel with the same timing, flash transitions and (optionally) the same on-screen titles and audio. A built-in editor lets you finish the job without another app: frame and colour each clip, add text, stickers and animations, set motion and transitions, mix sound and rearrange the whole timeline.
 
 Everything runs locally on your Mac. Nothing is uploaded anywhere except the request to Instagram for the reel you paste.
 
@@ -9,16 +9,17 @@ Everything runs locally on your Mac. Nothing is uploaded anywhere except the req
 ```
 reel link ──► Analyzer ──► template.json + frames + titles + audio
                                    │
-          your photos / videos ────┤
-                                   ▼
+          your photos / videos ────┤   Editor: clip edits, text, motion,
+                                   ▼         transitions, sound, timeline
                           Builder ──► reel.mp4
                                    ▲
-                                   └── UI (React + FastAPI) drives both
+                                   └── UI (React + FastAPI) drives all three
 ```
 
 1. **Analyzer** downloads the reel (no login), finds the scene cuts and writes a template of media slots and transitions. It also extracts the audio and lifts on-screen titles as transparent PNGs.
-2. **Builder** renders your media into those slots with ffmpeg.
-3. **UI** wraps both: paste a link, pick a template, fill slots, export.
+2. **Editor** (`reel_editor` plus a React editor) holds everything about changing a clip or the reel: framing, colour, text layers, motion, transitions, sound and the timeline arrangement. Its preview and export follow the same rules.
+3. **Builder** renders your media into the slots with ffmpeg, applying the editor's choices.
+4. **UI** wraps all three: paste a link, pick a template, fill and edit slots, export.
 
 ## Features
 
@@ -34,7 +35,7 @@ reel link ──► Analyzer ──► template.json + frames + titles + audio
 - Motion on any clip (zoom in or out, pan in four directions, with a strength control) and 17 transitions between slots (fade, dissolve, dips, slides, wipes, circles, zoom, pixelate and more), each with its own length
 - Sound mixer: your own music, a voice-over recorded in the page, the original reel's audio and each video's own sound, with volume (up to 200%), fade in and out, start time, skip-ahead and repeat for each. The preview plays the mix
 - Whole-reel timeline along a time ruler: drag a slot's edge to change its length, drag slots to reorder, split, duplicate, delete, add empty slots or white flashes, zoom, and reset to the template's own arrangement. Slots can be edited again at any time, before or after assembly
-- Phone-shaped preview with timing, titles and audio
+- Phone-shaped preview that plays with timing, original titles, motion and the sound mix
 - Drag a slot onto another to swap, Replace and Remove per slot
 - Named templates, saved-templates menu with thumbnails, delete
 - Choose the resolution (480p to 1440p), then export and download
@@ -97,8 +98,8 @@ Builder options: `-t` (title text; repeat it once per slot), `-a` (an audio file
 | Folder | Purpose |
 |---|---|
 | `analyzer/` | Link or video to template (`reel_analyzer` package): download, cut detection, titles, audio |
-| `builder/` | Template plus your media to MP4 (`reel_builder` package) |
-| `editor/` | Clip editing: frame, rotate, flip, trim, speed (`reel_editor` package and the React editor in `editor/web/`). See [editor/README.md](editor/README.md) |
+| `builder/` | Template plus your media and edits to MP4 (`reel_builder` package) |
+| `editor/` | Everything about editing: clip frame, look, text layers, motion, transitions, sound and the timeline (`reel_editor` package and the React editor in `editor/web/`). See [editor/README.md](editor/README.md) |
 | `ui/backend/` | FastAPI app that serves the API, the built frontend and the renders |
 | `ui/frontend/` | React and Vite interface |
 | `docs/` | [PLAN.md](docs/PLAN.md): roadmap and what is done |
@@ -133,7 +134,7 @@ Flash transitions appear as slots with `"type": "transition"`.
 - **Download:** yt-dlp fetches the public reel. Browser cookies are not used by default.
 - **Cuts:** ffmpeg scene detection scores every frame change. Strong cuts are accepted. Faint cuts are accepted only when they form a steady rhythm (three similar gaps in a row), which catches fast montages without inventing cuts. The shortest slot is 0.1 seconds. A very short section between two long ones becomes a white-flash transition.
 - **Titles:** frames are read five times a second with macOS Vision OCR. Text is tracked across frames, and the pixels of the lettering are lifted into a transparent PNG so the original look is kept. Start and end times snap to nearby cuts.
-- **Build:** each slot is scaled and cropped to fill the 9:16 frame at 30 fps. Images are held for the slot's length, and videos are looped or trimmed to fit. Titles are overlaid only during their window, and the audio is trimmed and faded out over 0.5 seconds.
+- **Build:** the slots come from the timeline arrangement. Each is framed, given its look and motion, and filled for exactly its length at 30 fps (images held, videos looped or trimmed). Transitions blend the start of a slot with the end of the one before, text layers go on top, original titles are overlaid during their window, and all the sounds are mixed and faded out over 0.5 seconds. Output is H.264 video with AAC audio at the resolution you choose.
 
 ## API (UI backend)
 
@@ -156,10 +157,13 @@ All POST requests must carry the header `X-Studio: 1`, and only the hosts `127.0
 ## Development
 
 ```sh
+# One-time setup for the editor, which ui/run.sh does not use directly
+cd editor && python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+
 # Analyzer, editor, builder and backend tests
 cd analyzer && .venv/bin/pytest
 cd editor   && .venv/bin/pytest
-cd builder  && .venv/bin/pytest
+cd builder  && .venv/bin/pip install -e ../editor -e . && .venv/bin/pytest
 cd ui/backend && .venv/bin/pytest
 node --test editor/web/plan.test.js   # timeline arrangement logic
 ruff check .
@@ -173,15 +177,17 @@ cd ui/frontend && npm run dev
 - Only light-coloured text is lifted as a title. Emoji, coloured text and outlined text are not captured, and the odd banner or watermark can show up as a false title. Untick it in the titles list.
 - Effects such as slow dissolves and zoom or mosaic transitions are not reproduced, and they can create a few extra slots.
 - A title that fades in over the last cut may be missed.
-- A video's own sound is not used; only the reel's audio is. Transitions and layer animations show only in the export, not the preview. A transition blends the end of the slot before into the start of the next one, so for a video it replays the last moments of the previous slot.
+- Transitions, layer animations and a video's own sound show or play only in the export, not the preview. A transition blends the end of the slot before into the start of the next one, so for a video it replays the last moments of the previous slot.
+- If you reshape the timeline, the reel's original titles keep their original times, and added sounds are not re-timed; they are trimmed or padded to the new length.
+- Emoji stickers use the Mac emoji font, and the 12 title fonts come from the Mac's own font folder (other systems fall back to one built-in font).
 - Title extraction needs macOS.
 - Only public reels work. Private accounts and removed reels fail with a clear message.
-- Not built yet: Claude-based analysis of the reel type, and typed change requests. See [docs/PLAN.md](docs/PLAN.md).
+- Not built yet: Claude-based analysis of the reel type, and typed change requests ("make the text bigger"). See [docs/PLAN.md](docs/PLAN.md).
 
 ## Responsible use
 
 - Use this for your own reels and personal projects. Instagram's terms restrict automated downloading, so keep the volume low and do not scrape accounts.
-- The footage, titles and audio of a reel belong to its creator. Reusing the audio is opt-in, and Instagram may mute it when you post.
+- The footage, titles and audio of a reel belong to its creator. Using the reel's audio is opt-in, and Instagram may mute it when you post.
 - The tool does not log in to Instagram, so your account is not involved.
 
 ## Troubleshooting

@@ -55,6 +55,20 @@ template with your photos, videos and extra requests, through a UI.
 **Phase 3: UI**
 - [x] Backend API
 - [x] Upload, template view, preview, export (typed change requests not built yet)
+- [x] Named templates, saved-template menu with thumbnails, delete
+- [x] HEIC photos, "reuse my photos", one photo in many slots, resolution choice (480p to 1440p)
+- [x] Exports are not kept on disk: temporary file, then Download
+
+**Phase 4: Editor** (`editor/`)
+- [x] Stage 1: clip editor (frame, zoom, rotate, flip, trim, speed), before and after filling a slot
+- [x] Stage 2: look (brightness, contrast, saturation, warmth, sharpen, blur, vignette, one-tap looks)
+- [x] Stage 3: text, emoji and picture-sticker layers (12 fonts, outline, shadow, box, animations)
+- [x] Stage 4: motion (zoom and pan) and 17 transitions between slots
+- [x] Stage 5: sound (music, voice-over recording, reel audio, a video's own sound; volume, fades, timing)
+- [x] Stage 6: whole-reel timeline (length, reorder, split, duplicate, delete, add slots and flashes)
+- [ ] Live preview of transitions and layer animations (export-only today)
+- [ ] Re-time original titles and added sounds when the timeline changes
+- [ ] Undo and redo
 
 ## Limits and risks
 - Instagram may block downloads, and automated downloading is against its terms.
