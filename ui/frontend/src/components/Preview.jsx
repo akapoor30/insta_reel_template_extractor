@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Framed, useMixPlayback } from "@editor";
 import { frameUrl, titleUrl } from "../api.js";
+import Icon from "./Icons.jsx";
 
 /** Phone-shaped preview. Play steps through the slots with the template's timing. */
 export default function Preview({ templateId, template, media, layers, fonts, tracks, kept, selected, onSelect }) {
@@ -60,10 +61,14 @@ export default function Preview({ templateId, template, media, layers, fonts, tr
           <img key={title.id} className="original" src={titleUrl(templateId, title.id)} alt="" />
         ))}
       </div>
-      <button className="secondary" onClick={() => setTime(playing ? null : 0)}>
-        {playing ? "■ Stop" : "▶ Play preview"}
-      </button>
-      <small>{(time ?? 0).toFixed(1)}s / {template.duration.toFixed(1)}s</small>
+      <div className="transport">
+        <button type="button" onClick={() => setTime(playing ? null : 0)} aria-label={playing ? "Stop" : "Play preview"}
+          title={playing ? "Stop" : "Play preview"}>
+          <Icon name={playing ? "stop" : "play"} size={16} />
+        </button>
+        <span className="clock"><b>{(time ?? 0).toFixed(1)}s</b> / {template.duration.toFixed(1)}s</span>
+        {slot && <span className="chip">Slot {slot.id}</span>}
+      </div>
     </section>
   );
 }

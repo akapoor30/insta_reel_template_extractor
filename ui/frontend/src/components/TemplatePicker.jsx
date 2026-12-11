@@ -27,7 +27,7 @@ export default function TemplatePicker({ saved, current, disabled, onPick, onDel
     <div className="picker" ref={root}>
       <button type="button" className="secondary trigger" aria-expanded={open}
         disabled={disabled} onClick={() => setOpen(!open)}>
-        <span>{active ? active.name || active.id : "Saved templates"}</span>
+        <span>Templates</span>
         <span aria-hidden="true">▾</span>
       </button>
       {open && (

@@ -35,7 +35,7 @@ export default function TimelineBar({
   return (
     <section className="reel-bar" aria-label="Reel timeline">
       <div className="bar-head">
-        <h2>Timeline <small>{total.toFixed(1)}s · {slots.length} slots</small></h2>
+        <span className="bar-info"><b>{total.toFixed(1)}s</b> · {slots.length} slots</span>
         <label className="zoom">Zoom
           <input type="range" min="4" max="400" step="1" value={zoom} aria-label="Timeline zoom"
             onChange={(e) => setZoom(Number(e.target.value))} />

@@ -21,6 +21,32 @@ reel link ──► Analyzer ──► template.json + frames + titles + audio
 3. **Builder** renders your media into the slots with ffmpeg, applying the editor's choices.
 4. **UI** wraps all three: paste a link, pick a template, fill and edit slots, export.
 
+## Screenshots
+
+These use made-up demo templates and gradient placeholder photos.
+
+**Home.** Paste a reel link or open a saved template.
+
+![Home screen with the paste box and saved templates](docs/screenshots/home.png)
+
+**Workspace.** Tools on the left, the phone preview in the centre and the timeline underneath. Drag a slot's edge to change its length, drag slots to reorder, split, duplicate or delete.
+
+![The editor workspace with the Clips panel, preview and timeline](docs/screenshots/workspace.png)
+
+**Clip editor.** Frame, Look, Text and Motion tabs for every photo or video. Here, text, an emoji and an animation on slot 2.
+
+![Clip editor on the Text tab, with a title and an emoji over a photo](docs/screenshots/editor-text.png)
+
+![Clip editor on the Look tab with the Warm look applied](docs/screenshots/editor-look.png)
+
+**Sound.** Music, a voice-over, the reel's own audio, and a mix of each with volume, fades and timing.
+
+![The Sound panel with a music track](docs/screenshots/sound.png)
+
+**Export.** Choose the resolution, check the summary, then export and download.
+
+![The Export panel with the resolution menu and summary](docs/screenshots/export.png)
+
 ## Features
 
 - Download a public reel from its link, without logging in
@@ -59,6 +85,15 @@ From this folder:
 Then open <http://127.0.0.1:8000>.
 
 The script installs frontend packages, builds the frontend, creates the backend virtual environment on first run, and starts the server. It listens on `127.0.0.1` only, so nothing else on your network can reach it. Stop it with `Ctrl+C`.
+
+### The workspace
+
+The home screen has a paste box and a gallery of your saved templates. Once a template is open the screen is an editor:
+
+- **Top bar:** rename the template (click its name), start a new one from a link, switch templates, and **Export**.
+- **Left rail and panel:** four tools, **Clips** (add files, copy a photo, edit a clip, transitions), **Text** (text, stickers and the reel's own titles), **Sound** and **Export** (resolution, summary, download).
+- **Centre:** the phone preview with play, time and the current slot.
+- **Bottom dock:** the **Timeline** (lengths, order, split) or the **Slots** cards (fill, replace, edit).
 
 ### Use it
 
@@ -102,7 +137,7 @@ Builder options: `-t` (title text; repeat it once per slot), `-a` (an audio file
 | `editor/` | Everything about editing: clip frame, look, text layers, motion, transitions, sound and the timeline (`reel_editor` package and the React editor in `editor/web/`). See [editor/README.md](editor/README.md) |
 | `ui/backend/` | FastAPI app that serves the API, the built frontend and the renders |
 | `ui/frontend/` | React and Vite interface |
-| `docs/` | [PLAN.md](docs/PLAN.md): roadmap and what is done |
+| `docs/` | [PLAN.md](docs/PLAN.md): roadmap and what is done, and `screenshots/` used in this README |
 
 Saved templates live in `analyzer/output/<id>/`. Each folder holds:
 

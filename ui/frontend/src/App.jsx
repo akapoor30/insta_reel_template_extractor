@@ -4,6 +4,8 @@ import { ACCEPT, byName, isHeic, toItem } from "./media.js";
 import Preview from "./components/Preview.jsx";
 import TemplatePicker from "./components/TemplatePicker.jsx";
 import Timeline from "./components/Timeline.jsx";
+import Icon from "./components/Icons.jsx";
+import Welcome from "./components/Welcome.jsx";
 import {
   ClipEditor, SoundPanel, TimelineBar, copyLayers, duplicate, insert, isChanged, layoutPlan, moveTo,
   planFromTemplate, remove, resize, split, totalLength,
@@ -20,6 +22,9 @@ export default function App() {
   const [saved, setSaved] = useState([]);
   const [template, setTemplate] = useState(null); // as saved: { id, slots, duration }
   const [plan, setPlan] = useState([]); // the reel as arranged: slots in order, with their lengths
+  const [tab, setTab] = useState("clips"); // the tool panel: clips, text, sound or export
+  const [dock, setDock] = useState("timeline"); // the bottom area: timeline or slot cards
+  const [newOpen, setNewOpen] = useState(false); // the "new from link" popover
   const [barSel, setBarSel] = useState(null); // id of the slot chosen on the timeline bar
   const [media, setMedia] = useState({}); // slot id -> item
   const [selected, setSelected] = useState(0);
@@ -96,7 +101,7 @@ export default function App() {
   }
 
   function rename(event) {
-    event.preventDefault();
+    event?.preventDefault();
     run("Saving name…", async () => {
       const result = await api.renameTemplate(template.id, name);
       setTemplate({ ...template, name: result.name }); // keeps chosen media
@@ -294,205 +299,283 @@ export default function App() {
       setVideo(result.video);
     });
 
+  const current = slots[selected];
+  const currentItem = current && media[current.id];
+  const canExport = !!filled && (filled === slots.length || repeat);
+  const startExport = () => {
+    setTab("export");
+    exportReel();
+  };
+
   return (
-    <div className="app">
-      <header>
-        <h1><span>●</span> Reel Studio</h1>
-        <form onSubmit={create}>
-          <input type="url" required value={link} placeholder="Paste an Instagram reel link"
-            onChange={(e) => setLink(e.target.value)} />
-          <input type="text" className="name" maxLength={60} value={newName}
-            aria-label="Template name" placeholder="Name (optional)"
-            onChange={(e) => setNewName(e.target.value)} />
-          <button disabled={!!busy}>Make template</button>
-        </form>
+    <div className="studio">
+      <header className="topbar">
+        <button type="button" className="brand" onClick={() => { setTemplate(null); setNewOpen(false); }}
+          aria-label="Home"><span className="logo" />Reel Studio</button>
+
+        {template && (
+          <input className="project-name" type="text" maxLength={60} value={name} placeholder="Untitled template"
+            aria-label="Template name" onChange={(e) => setName(e.target.value)}
+            onBlur={() => name !== (template.name ?? "") && rename()}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+        )}
+        <span className="spacer" />
+
+        <div className="new-wrap">
+          <button type="button" className="ghost" onClick={() => setNewOpen(!newOpen)} aria-expanded={newOpen}>
+            <Icon name="plus" size={16} /> New from link
+          </button>
+          {newOpen && (
+            <form className="popover" onSubmit={(e) => { create(e); setNewOpen(false); }}>
+              <label htmlFor="new-link">Instagram reel link</label>
+              <input id="new-link" type="url" required autoFocus value={link} placeholder="https://www.instagram.com/reel/…"
+                onChange={(e) => setLink(e.target.value)} />
+              <input type="text" maxLength={60} value={newName} aria-label="Template name"
+                placeholder="Name (optional)" onChange={(e) => setNewName(e.target.value)} />
+              <button className="primary" disabled={!!busy}>Make template</button>
+            </form>
+          )}
+        </div>
         <TemplatePicker saved={saved} current={template?.id} disabled={!!busy}
           onPick={(id) => run("Loading…", () => open(id))} onDelete={destroy} />
+        {template && (
+          <button type="button" className="primary" disabled={!!busy || !canExport} onClick={startExport}
+            title={canExport ? "" : "Fill every slot, or tick “Reuse my photos”, to export"}>
+            <Icon name="export" size={16} /> Export
+          </button>
+        )}
       </header>
-
-      {error && <p className="notice error" role="alert">{error}</p>}
-      {busy && <p className="notice" role="status">{busy}</p>}
+      {busy && <div className="loading" role="status"><i /><span>{busy}</span></div>}
+      {error && (
+        <p className="toast error" role="alert">
+          {error}<button type="button" className="icon-button" aria-label="Dismiss" onClick={() => setError("")}>✕</button>
+        </p>
+      )}
 
       {!template ? (
-        <div className="empty">
-          <h2>Turn any reel into your template</h2>
-          <p>Paste a reel link or choose a saved template to start.</p>
-        </div>
+        <Welcome link={link} newName={newName} setLink={setLink} setNewName={setNewName} onCreate={create}
+          busy={busy} saved={saved} onPick={(id) => run("Loading…", () => open(id))} onDelete={destroy} />
       ) : (
-        <main>
-          <Preview key={template.id} templateId={template.id} template={view}
-            media={media} layers={layers} fonts={fonts} tracks={tracks} kept={kept} selected={slots[selected]} onSelect={(id) =>
-              setSelected(slots.findIndex((slot) => slot.id === id))} />
+        <div className="workspace">
+          <nav className="rail" aria-label="Tools">
+            {[["clips", "Clips"], ["text", "Text"], ["sound", "Sound"], ["export", "Export"]].map(([id, label]) => (
+              <button key={id} type="button" className={tab === id ? "on" : ""} aria-pressed={tab === id}
+                onClick={() => setTab(id)}><Icon name={id} size={20} /><span>{label}</span></button>
+            ))}
+          </nav>
 
-          <aside>
-            <form className="title-box" onSubmit={rename}>
-              <label htmlFor="template-name">Template name</label>
-              <input id="template-name" type="text" maxLength={60} value={name}
-                placeholder="Birthday reel" onChange={(e) => setName(e.target.value)} />
-              <button className="secondary" disabled={!!busy || name === (template.name ?? "")}>
-                Save name
-              </button>
-            </form>
-            <h2>{filled} of {slots.length} slots filled</h2>
-            <progress max={slots.length || 1} value={filled} />
-            {slots[selected] && (
-              <div className="title-box">
-                <button className="secondary" disabled={!media[slots[selected].id]?.url}
-                  onClick={() => editSlot(selected, "text")}>
-                  Aa Text &amp; stickers on slot {slots[selected].id}
-                  {layers[slots[selected].id]?.length ? ` (${layers[slots[selected].id].length})` : ""}
-                </button>
-                {!media[slots[selected].id]?.url && <small>Add a photo or video to this slot first.</small>}
-              </div>
+          <aside className="panel">
+            {tab === "clips" && (
+              <>
+                <div className="panel-head">
+                  <h2>Clips</h2>
+                  <span className="count">{filled}/{slots.length} filled</span>
+                </div>
+                <progress max={slots.length || 1} value={filled} />
+
+                <label className="dropzone">
+                  <Icon name="upload" size={22} />
+                  <b>Add photos or videos</b>
+                  <small>Fills the empty slots in order. HEIC works too.</small>
+                  <input type="file" multiple accept={ACCEPT} onChange={(e) => {
+                    const empty = slots.findIndex((slot) => !media[slot.id]);
+                    addFiles(e.target.files, Math.max(empty, 0));
+                    e.target.value = "";
+                  }} />
+                </label>
+                {filled > 0 && filled < slots.length && (
+                  <label className="toggle">
+                    <input type="checkbox" checked={repeat} disabled={!!busy}
+                      onChange={(e) => { setRepeat(e.target.checked); setVideo(""); }} />
+                    <span>Reuse my photos for the empty slots
+                      <small>{slots.length - filled} {slots.length - filled === 1 ? "slot" : "slots"} left. Files repeat in order.</small></span>
+                  </label>
+                )}
+
+                {current && (
+                  <section className="title-box">
+                    <h3>Slot {current.id} <small>{(current.end - current.start).toFixed(1)}s</small></h3>
+                    <div className="row">
+                      <button type="button" className="secondary grow" disabled={!currentItem?.url}
+                        onClick={() => editSlot(selected)}><Icon name="edit" size={15} /> Edit clip</button>
+                      <label className="button secondary grow">
+                        <Icon name="edit" size={15} /> Edit a file first
+                        <input type="file" accept={ACCEPT} onChange={(e) => {
+                          if (e.target.files[0]) editFirst(e.target.files[0]);
+                          e.target.value = "";
+                        }} />
+                      </label>
+                    </div>
+                    {!currentItem?.url && <small>Add a photo or video to this slot to edit it.</small>}
+                  </section>
+                )}
+
+                {currentItem && selected < slots.length - 1 && (
+                  <section className="title-box">
+                    <h3>Use this photo again</h3>
+                    <div className="row">
+                      <span>In the next</span>
+                      <input type="number" min="1" max={slots.length} value={copies} aria-label="Number of slots"
+                        onChange={(e) => setCopies(Math.max(1, Number(e.target.value) || 1))} />
+                      <span>slots,</span>
+                      <select value={gap} aria-label="Spacing" onChange={(e) => setGap(Number(e.target.value))}>
+                        <option value={1}>one after another</option>
+                        <option value={2}>every other slot</option>
+                        <option value={3}>every third slot</option>
+                      </select>
+                    </div>
+                    <button type="button" className="secondary" disabled={!!busy} onClick={copyForward}>Copy photo</button>
+                    <small>Replaces what is in those slots. “Every other” alternates two photos.</small>
+                  </section>
+                )}
+
+                {joint !== null && slots[joint] && (
+                  <section className="title-box">
+                    <h3>Transition into slot {slots[joint].id}
+                      <button type="button" className="icon-button" aria-label="Close" onClick={() => setJoint(null)}>✕</button></h3>
+                    <select id="blend" aria-label="Transition" value={transitions[slots[joint].id]?.type ?? "none"}
+                      onChange={(e) => {
+                        setTransitions({ ...transitions, [slots[joint].id]: {
+                          duration: 0.4, ...transitions[slots[joint].id], type: e.target.value } });
+                        setVideo("");
+                      }}>
+                      {moves.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                    </select>
+                    {(transitions[slots[joint].id]?.type ?? "none") !== "none" && (
+                      <>
+                        <label className="slider wide">
+                          <span>Length <b>{(transitions[slots[joint].id]?.duration ?? 0.4).toFixed(1)}s</b></span>
+                          <input type="range" min="0.1" max="1.5" step="0.05"
+                            value={transitions[slots[joint].id]?.duration ?? 0.4}
+                            onChange={(e) => {
+                              setTransitions({ ...transitions, [slots[joint].id]: {
+                                ...transitions[slots[joint].id], duration: Number(e.target.value) } });
+                              setVideo("");
+                            }} />
+                        </label>
+                        <button type="button" className="secondary" onClick={() => {
+                          const blend = transitions[slots[joint].id];
+                          setTransitions(Object.fromEntries(slots.slice(1).map((slot) => [slot.id, blend])));
+                          setVideo("");
+                        }}>Use for all cuts</button>
+                      </>
+                    )}
+                    <small>Blends the end of the slot before into this one. Shown in the export, not the preview.</small>
+                  </section>
+                )}
+              </>
             )}
-            {joint !== null && slots[joint] && (
-              <div className="title-box">
-                <label htmlFor="blend">Transition into slot {slots[joint].id}</label>
-                <select id="blend" value={transitions[slots[joint].id]?.type ?? "none"}
-                  onChange={(e) => {
-                    setTransitions({ ...transitions, [slots[joint].id]: {
-                      duration: 0.4, ...transitions[slots[joint].id], type: e.target.value } });
-                    setVideo("");
-                  }}>
-                  {moves.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-                </select>
-                {(transitions[slots[joint].id]?.type ?? "none") !== "none" && (
-                  <>
-                    <label className="slider wide">
-                      <span>Length <b>{(transitions[slots[joint].id]?.duration ?? 0.4).toFixed(1)}s</b></span>
-                      <input type="range" min="0.1" max="1.5" step="0.05"
-                        value={transitions[slots[joint].id]?.duration ?? 0.4}
-                        onChange={(e) => {
-                          setTransitions({ ...transitions, [slots[joint].id]: {
-                            ...transitions[slots[joint].id], duration: Number(e.target.value) } });
+
+            {tab === "text" && (
+              <>
+                <div className="panel-head"><h2>Text &amp; titles</h2></div>
+                <section className="title-box">
+                  <h3>Text, emoji and stickers</h3>
+                  <p className="hint">Add any number to a slot, then drag them into place and animate them.</p>
+                  <button type="button" className="primary" disabled={!currentItem?.url}
+                    onClick={() => editSlot(selected, "text")}>
+                    <Icon name="text" size={16} /> Edit text on slot {current?.id}
+                    {layers[current?.id]?.length ? ` (${layers[current.id].length})` : ""}
+                  </button>
+                  {!currentItem?.url && <small>Add a photo or video to the selected slot first.</small>}
+                </section>
+
+                {template.titles?.length > 0 ? (
+                  <fieldset className="originals" disabled={!!busy}>
+                    <legend>The reel&apos;s own titles</legend>
+                    {changed && <small>You changed the timeline. These titles keep their original times.</small>}
+                    <button type="button" className="secondary" onClick={() => {
+                      setKept(kept.length === template.titles.length ? [] : template.titles.map((t) => t.id));
+                      setVideo("");
+                    }}>{kept.length === template.titles.length ? "Remove all" : "Keep all"}</button>
+                    {template.titles.map((title) => (
+                      <label className="toggle" key={title.id}>
+                        <input type="checkbox" checked={kept.includes(title.id)} onChange={(e) => {
+                          setKept(e.target.checked ? [...kept, title.id] : kept.filter((id) => id !== title.id));
                           setVideo("");
                         }} />
-                    </label>
-                    <button className="secondary" onClick={() => {
-                      const blend = transitions[slots[joint].id];
-                      setTransitions(Object.fromEntries(slots.slice(1).map((slot) => [slot.id, blend])));
-                      setVideo("");
-                    }}>Use for all cuts</button>
-                  </>
+                        <span>{title.text}<small>{title.start.toFixed(1)}s – {title.end.toFixed(1)}s</small></span>
+                      </label>
+                    ))}
+                  </fieldset>
+                ) : (
+                  <p className="hint">
+                    {template.titles ? "No titles found in this reel."
+                      : "To find this reel's titles, make the template again from its link."}
+                  </p>
                 )}
-                <small>Blends the end of the slot before into this one. Shown in the export, not the preview.
-                  Very short slots shorten the blend.</small>
-              </div>
+              </>
             )}
-            {media[slots[selected]?.id] && selected < slots.length - 1 && (
-              <div className="title-box">
-                <label>Use slot {slots[selected].id}&apos;s photo again</label>
-                <div className="row">
-                  <span>in the next</span>
-                  <input type="number" min="1" max={slots.length} value={copies} aria-label="Number of slots"
-                    onChange={(e) => setCopies(Math.max(1, Number(e.target.value) || 1))} />
-                  <span>slots,</span>
-                  <select value={gap} aria-label="Spacing" onChange={(e) => setGap(Number(e.target.value))}>
-                    <option value={1}>one after another</option>
-                    <option value={2}>every other slot</option>
-                    <option value={3}>every third slot</option>
+
+            {tab === "sound" && (
+              <>
+                <div className="panel-head"><h2>Sound</h2></div>
+                <SoundPanel tracks={tracks} disabled={!!busy}
+                  reelUrl={template.audio ? api.audioUrl(template.id) : null}
+                  onChange={(next) => { setTracks(next); setVideo(""); }} />
+              </>
+            )}
+
+            {tab === "export" && (
+              <>
+                <div className="panel-head"><h2>Export</h2></div>
+                <section className="title-box">
+                  <h3>Resolution</h3>
+                  <select id="quality" aria-label="Resolution" value={quality} disabled={!!busy}
+                    onChange={(e) => { setQuality(Number(e.target.value)); setVideo(""); }}>
+                    {QUALITIES.map((q) => <option key={q} value={q}>{q}p · {sizeAt(template, q)}</option>)}
                   </select>
-                </div>
-                <button className="secondary" disabled={!!busy} onClick={copyForward}>Copy photo</button>
-                <small>Replaces what is in those slots. Use &quot;every other&quot; to alternate two photos.</small>
-              </div>
-            )}
-            <div className="row">
-              <button className="secondary" disabled={!media[slots[selected]?.id]?.url}
-                onClick={() => editSlot(selected)}>✎ Edit slot {slots[selected]?.id}</button>
-              <label className="button secondary">
-                ✎ Edit a file first
-                <input type="file" accept={ACCEPT} onChange={(e) => {
-                  if (e.target.files[0]) editFirst(e.target.files[0]);
-                  e.target.value = "";
-                }} />
-              </label>
-            </div>
-            <label className="button secondary">
-              Add photos or videos
-              <input type="file" multiple accept={ACCEPT} onChange={(e) => {
-                const empty = slots.findIndex((slot) => !media[slot.id]);
-                addFiles(e.target.files, Math.max(empty, 0));
-                e.target.value = "";
-              }} />
-            </label>
-            {filled > 0 && filled < slots.length && (
-              <label className="toggle">
-                <input type="checkbox" checked={repeat} disabled={!!busy}
-                  onChange={(e) => { setRepeat(e.target.checked); setVideo(""); }} />
-                <span>
-                  Reuse my photos for the empty slots
-                  <small>{slots.length - filled} slots left. Files repeat in order.</small>
-                </span>
-              </label>
-            )}
-            {template.titles?.length > 0 ? (
-              <fieldset className="originals" disabled={!!busy}>
-                <legend>Keep the reel&apos;s titles?</legend>
-                {changed && <small>You changed the timeline. These titles keep their original times.</small>}
-                <button type="button" className="secondary" onClick={() => {
-                  setKept(kept.length === template.titles.length
-                    ? [] : template.titles.map((t) => t.id));
-                  setVideo("");
-                }}>
-                  {kept.length === template.titles.length ? "Remove all" : "Keep all"}
+                </section>
+                <dl className="facts">
+                  <div><dt>Length</dt><dd>{totalLength(plan).toFixed(1)}s</dd></div>
+                  <div><dt>Slots</dt><dd>{slots.length}</dd></div>
+                  <div><dt>Filled</dt><dd>{filled}</dd></div>
+                  <div><dt>Sounds</dt><dd>{tracks.length || "none"}</dd></div>
+                </dl>
+                <button type="button" className="primary big" disabled={!!busy || !canExport} onClick={exportReel}>
+                  <Icon name="export" size={18} /> Export reel
                 </button>
-                {template.titles.map((title) => (
-                  <label className="toggle" key={title.id}>
-                    <input type="checkbox" checked={kept.includes(title.id)} onChange={(e) => {
-                      setKept(e.target.checked
-                        ? [...kept, title.id] : kept.filter((id) => id !== title.id));
-                      setVideo("");
-                    }} />
-                    <span>
-                      {title.text}
-                      <small>{title.start.toFixed(1)}s – {title.end.toFixed(1)}s</small>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
-            ) : (
-              <p className="hint">
-                {template.titles
-                  ? "No titles found in this reel."
-                  : "To find this reel's titles, make the template again from its link."}
-              </p>
-            )}
-            <SoundPanel tracks={tracks} disabled={!!busy}
-              reelUrl={template.audio ? api.audioUrl(template.id) : null}
-              onChange={(next) => { setTracks(next); setVideo(""); }} />
-            <div className="title-box">
-              <label htmlFor="quality">Resolution</label>
-              <select id="quality" value={quality} disabled={!!busy}
-                onChange={(e) => { setQuality(Number(e.target.value)); setVideo(""); }}>
-                {QUALITIES.map((q) => (
-                  <option key={q} value={q}>{q}p · {sizeAt(template, q)}</option>
-                ))}
-              </select>
-            </div>
-            <button disabled={!!busy || !filled || (filled < slots.length && !repeat)}
-              onClick={exportReel}>Export reel</button>
-            {video && (
-              <div className="result">
-                <video src={video} key={video} controls playsInline />
-                <a className="button" href={`${video}/download`} download="reel.mp4">Download</a>
-                <p className="hint">Saved only when you press Download.</p>
-                {!tracks.length && <p className="hint">Silent video. Add music when you post.</p>}
-              </div>
+                {!canExport && <p className="hint">Fill every slot, or tick “Reuse my photos for the empty slots” on the Clips tab.</p>}
+                {video && (
+                  <div className="result">
+                    <video src={video} key={video} controls playsInline />
+                    <a className="button primary" href={`${video}/download`} download="reel.mp4">
+                      <Icon name="export" size={16} /> Download
+                    </a>
+                    <p className="hint">Saved only when you press Download.</p>
+                    {!tracks.length && <p className="hint">Silent video. Add music in Sound, or when you post.</p>}
+                  </div>
+                )}
+              </>
             )}
           </aside>
 
-          <TimelineBar slots={arranged} media={media} selectedId={barSel} total={totalLength(plan)}
-            changed={changed} disabled={!!busy} onSelect={pickOnBar}
-            onResize={(id, length) => rearrange(resize(plan, id, length))} onMove={moveSlot}
-            onSplit={cutSlot} onDuplicate={copySlot} onDelete={deleteSlot} onInsert={addSlot}
-            onReset={() => { rearrange(planFromTemplate(template.slots)); setBarSel(null); setSelected(0); }} />
+          <Preview key={template.id} templateId={template.id} template={view}
+            media={media} layers={layers} fonts={fonts} tracks={tracks} kept={kept} selected={slots[selected]}
+            onSelect={(id) => setSelected(slots.findIndex((slot) => slot.id === id))} />
 
-          <Timeline templateId={template.id} slots={slots} media={media} selected={selected}
-            onSelect={setSelected} onFiles={addFiles} onSwap={swap} onRemove={removeMedia} onEdit={editSlot} layers={layers} fonts={fonts}
-            transitions={transitions} joint={joint} onJoint={(i) => setJoint(joint === i ? null : i)}
-            ratio={template.width / template.height} />
-        </main>
+          <section className="dock">
+            <div className="dock-tabs" role="tablist">
+              <button type="button" role="tab" aria-selected={dock === "timeline"} className={dock === "timeline" ? "on" : ""}
+                onClick={() => setDock("timeline")}>Timeline</button>
+              <button type="button" role="tab" aria-selected={dock === "slots"} className={dock === "slots" ? "on" : ""}
+                onClick={() => setDock("slots")}>Slots</button>
+            </div>
+            {dock === "timeline" ? (
+              <TimelineBar slots={arranged} media={media} selectedId={barSel} total={totalLength(plan)}
+                changed={changed} disabled={!!busy} onSelect={pickOnBar}
+                onResize={(id, length) => rearrange(resize(plan, id, length))} onMove={moveSlot}
+                onSplit={cutSlot} onDuplicate={copySlot} onDelete={deleteSlot} onInsert={addSlot}
+                onReset={() => { rearrange(planFromTemplate(template.slots)); setBarSel(null); setSelected(0); }} />
+            ) : (
+              <Timeline templateId={template.id} slots={slots} media={media} selected={selected}
+                onSelect={setSelected} onFiles={addFiles} onSwap={swap} onRemove={removeMedia} onEdit={editSlot}
+                layers={layers} fonts={fonts} transitions={transitions} joint={joint}
+                onJoint={(i) => { setJoint(joint === i ? null : i); setTab("clips"); }}
+                ratio={template.width / template.height} />
+            )}
+          </section>
+        </div>
       )}
       {editing && (
         <ClipEditor item={editing.item} edit={editing.item.edit} fonts={fonts} startTab={editing.startTab}
