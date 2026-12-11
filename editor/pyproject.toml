@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "reel-editor"
+version = "0.1.0"
+description = "Edit the photos and videos that go into a reel"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["pillow"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[tool.ruff]
+line-length = 100

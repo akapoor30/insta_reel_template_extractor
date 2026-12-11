@@ -41,12 +41,16 @@ def find_cuts(video: Path, threshold: float = 0.04) -> list[tuple[float, float]]
 
 
 def save_frame(video: Path, time: float, target: Path) -> None:
-    _run(
-        "ffmpeg", "-v", "error", "-y", "-ss", f"{time:.3f}", "-i", str(video),
-        "-frames:v", "1", str(target),
-    )
-    if not target.is_file():
-        raise MediaError(f"No frame at {time:.2f}s.")
+    """Save the frame at `time`. If the picture ends sooner (sound can outlast it), step back until one exists."""
+    for back in (0, 0.1, 0.25, 0.5, 1, 2, 4, 8, time):
+        seek = max(time - back, 0)
+        _run(
+            "ffmpeg", "-v", "error", "-y", "-ss", f"{seek:.3f}", "-i", str(video),
+            "-frames:v", "1", "-pix_fmt", "yuvj420p", str(target),
+        )
+        if target.is_file():
+            return
+    raise MediaError(f"No frame at {time:.2f}s.")
 
 
 def extract_audio(video: Path, target: Path) -> bool:

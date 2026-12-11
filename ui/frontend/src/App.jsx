@@ -4,24 +4,49 @@ import { ACCEPT, byName, isHeic, toItem } from "./media.js";
 import Preview from "./components/Preview.jsx";
 import TemplatePicker from "./components/TemplatePicker.jsx";
 import Timeline from "./components/Timeline.jsx";
+import {
+  ClipEditor, SoundPanel, TimelineBar, copyLayers, duplicate, insert, isChanged, layoutPlan, moveTo,
+  planFromTemplate, remove, resize, split, totalLength,
+} from "@editor";
+
+const QUALITIES = [480, 720, 1080, 1440];
+const sizeAt = (template, q) => {
+  const short = Math.min(template.width, template.height);
+  const even = (n) => Math.round((n * q) / short / 2) * 2;
+  return `${even(template.width)}×${even(template.height)}`;
+};
 
 export default function App() {
   const [saved, setSaved] = useState([]);
-  const [template, setTemplate] = useState(null); // { id, slots, duration }
+  const [template, setTemplate] = useState(null); // as saved: { id, slots, duration }
+  const [plan, setPlan] = useState([]); // the reel as arranged: slots in order, with their lengths
+  const [barSel, setBarSel] = useState(null); // id of the slot chosen on the timeline bar
   const [media, setMedia] = useState({}); // slot id -> item
   const [selected, setSelected] = useState(0);
-  const [titles, setTitles] = useState({}); // slot id -> text
+  const [layers, setLayers] = useState({}); // slot id -> text, emoji and sticker layers
   const [link, setLink] = useState("");
   const [newName, setNewName] = useState("");
   const [name, setName] = useState(""); // name of the open template
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [video, setVideo] = useState("");
-  const [useAudio, setUseAudio] = useState(false);
+  const [tracks, setTracks] = useState([]); // music, voice-over and the reel's audio
   const [repeat, setRepeat] = useState(false); // reuse media for empty slots
   const [kept, setKept] = useState([]); // ids of original titles to keep
+  const [editing, setEditing] = useState(null); // { item, slotIndex | null }: the clip in the editor
+  const [fonts, setFonts] = useState([]);
+  const [transitions, setTransitions] = useState({}); // slot id -> { type, duration } into that slot
+  const [moves, setMoves] = useState([]); // the kinds of transition the server offers
+  const [joint, setJoint] = useState(null); // index of the slot whose transition panel is open
+  const [quality, setQuality] = useState(1080); // short side of the exported video, in pixels
+  const [copies, setCopies] = useState(1); // how many more slots get the chosen photo
+  const [gap, setGap] = useState(1); // 1 = next slots, 2 = every other slot, ...
 
-  const slots = template?.slots.filter((slot) => slot.type === "media") ?? [];
+  // The template with the arrangement applied. Everything below reads this, not the saved template.
+  const arranged = layoutPlan(plan);
+  const view = template && { ...template, slots: arranged, duration: totalLength(plan) };
+  const slots = arranged.filter((slot) => slot.type === "media");
+  const changed = !!template && isChanged(plan, planFromTemplate(template.slots));
   const filled = slots.filter((slot) => media[slot.id]).length;
 
   async function run(message, work) {
@@ -38,16 +63,22 @@ export default function App() {
 
   useEffect(() => {
     run("Loading…", async () => setSaved(await api.listTemplates()));
+    api.listFonts().then(setFonts).catch(() => {});
+    api.listTransitions().then(setMoves).catch(() => {});
   }, []);
 
   async function open(id) {
     const data = await api.getTemplate(id);
     setTemplate({ ...data, id });
+    setPlan(planFromTemplate(data.slots));
+    setBarSel(null);
     setName(data.name ?? "");
     setMedia({});
-    setTitles({});
+    setLayers({});
+    setTransitions({});
+    setJoint(null);
     setSelected(0);
-    setUseAudio(false);
+    setTracks([]);
     setKept([]);
     setRepeat(false);
     setVideo("");
@@ -89,11 +120,6 @@ export default function App() {
     setVideo(""); // The exported video no longer matches.
   }
 
-  function retitle(next) {
-    setTitles(next);
-    setVideo("");
-  }
-
   // Ask the server for pictures of HEIC photos, one at a time.
   async function previewHeic(added) {
     for (const { slot, file } of added) {
@@ -130,7 +156,120 @@ export default function App() {
     setSelected(b);
   }
 
-  function remove(slot) {
+  // Put the selected slot's photo into the next slots, so it only has to be chosen once.
+  function copyForward() {
+    const item = media[slots[selected]?.id];
+    if (!item) return;
+    const next = { ...media };
+    for (let n = 1; n <= copies; n++) {
+      const slot = slots[selected + n * gap];
+      if (slot) next[slot.id] = item;
+    }
+    change(next);
+  }
+
+  // --- The arrangement: lengths, order, split, copy, delete ---
+  const rearrange = (next) => {
+    setPlan(next);
+    setVideo("");
+  };
+
+  // Keep the chosen slot chosen after slots move around.
+  const reselect = (next, id) => {
+    const index = layoutPlan(next).filter((s) => s.type === "media").findIndex((s) => String(s.id) === String(id));
+    if (index >= 0) setSelected(index);
+  };
+
+  function pickOnBar(id) {
+    setBarSel(id);
+    const index = slots.findIndex((slot) => String(slot.id) === String(id));
+    if (index >= 0) setSelected(index);
+  }
+
+  // A new slot starts with the same photo, title layers and look as the one it came from.
+  function copyContent(from, to) {
+    setMedia((now) => (now[from] ? { ...now, [to]: now[from] } : now));
+    setLayers((now) => (now[from]?.length ? { ...now, [to]: copyLayers(now[from]) } : now));
+  }
+
+  function cutSlot(id) {
+    const { plan: next, newId } = split(plan, id);
+    if (!newId) return;
+    copyContent(id, newId);
+    rearrange(next);
+  }
+
+  function copySlot(id) {
+    const { plan: next, newId } = duplicate(plan, id);
+    if (!newId) return;
+    copyContent(id, newId);
+    rearrange(next);
+    pickOnBar(newId);
+  }
+
+  function addSlot(after, type) {
+    const { plan: next, newId } = insert(plan, after ?? undefined, type, type === "transition" ? 0.2 : 0.5);
+    rearrange(next);
+    setBarSel(newId);
+    if (type === "media") reselect(next, newId);
+  }
+
+  function deleteSlot(id) {
+    const next = remove(plan, id);
+    if (next === plan) {
+      setError("A reel needs at least one photo or video slot.");
+      return;
+    }
+    const drop = (now) => Object.fromEntries(Object.entries(now).filter(([key]) => key !== String(id)));
+    setMedia(drop);
+    setLayers(drop);
+    setTransitions(drop);
+    rearrange(next);
+    setBarSel(null);
+    setSelected((now) => Math.max(0, Math.min(now, layoutPlan(next).filter((s) => s.type === "media").length - 1)));
+  }
+
+  function moveSlot(id, to) {
+    const next = moveTo(plan, id, to);
+    rearrange(next);
+    reselect(next, slots[selected]?.id);
+  }
+
+  // Open the editor on a clip already in a slot.
+  const editSlot = (index, startTab = "frame") => {
+    const item = media[slots[index]?.id];
+    if (item?.url) setEditing({ item, slotIndex: index, startTab });
+  };
+
+  // Edit a file first. It goes into the selected slot if that is empty, else the first empty one.
+  async function editFirst(file) {
+    const item = toItem(file);
+    if (isHeic(file)) {
+      try {
+        item.url = await api.previewImage(file);
+      } catch (problem) {
+        setError(problem.message);
+        return;
+      }
+    }
+    const empty = slots.findIndex((slot) => !media[slot.id]);
+    const target = media[slots[selected]?.id] ? Math.max(empty, selected) : selected;
+    setEditing({ item, slotIndex: null, target });
+  }
+
+  function saveEdit(edit, stack) {
+    const { item, slotIndex, target } = editing;
+    const index = slotIndex ?? target;
+    const next = { ...item, edit };
+    if (!edit) delete next.edit;
+    setMedia((now) => ({ ...now, [slots[index].id]: next }));
+    setLayers((now) => ({ ...now, [slots[index].id]: stack }));
+    setVideo("");
+    setSelected(index);
+    setEditing(null);
+  }
+
+  function removeMedia(slot) {
     const next = { ...media };
     delete next[slot.id];
     change(next);
@@ -139,7 +278,9 @@ export default function App() {
   // With "repeat" on, empty slots reuse your files in order, round and round.
   function mediaForExport() {
     const used = slots.map((slot) => media[slot.id]).filter(Boolean);
-    if (!repeat || !used.length) return media;
+    if (!repeat || !used.length) {
+      return Object.fromEntries(slots.filter((slot) => media[slot.id]).map((slot) => [slot.id, media[slot.id]]));
+    }
     const all = {};
     slots.forEach((slot, index) => {
       all[slot.id] = media[slot.id] ?? used[index % used.length];
@@ -149,7 +290,7 @@ export default function App() {
 
   const exportReel = () =>
     run("Building your reel…", async () => {
-      const result = await api.renderReel(template.id, mediaForExport(), titles, useAudio, kept);
+      const result = await api.renderReel(template.id, mediaForExport(), layers, transitions, tracks, kept, quality, plan);
       setVideo(result.video);
     });
 
@@ -179,8 +320,8 @@ export default function App() {
         </div>
       ) : (
         <main>
-          <Preview key={template.id} templateId={template.id} template={template}
-            media={media} titles={titles} useAudio={useAudio} kept={kept} selected={slots[selected]} onSelect={(id) =>
+          <Preview key={template.id} templateId={template.id} template={view}
+            media={media} layers={layers} fonts={fonts} tracks={tracks} kept={kept} selected={slots[selected]} onSelect={(id) =>
               setSelected(slots.findIndex((slot) => slot.id === id))} />
 
           <aside>
@@ -196,17 +337,77 @@ export default function App() {
             <progress max={slots.length || 1} value={filled} />
             {slots[selected] && (
               <div className="title-box">
-                <label htmlFor="title">Title on slot {slots[selected].id} (optional)</label>
-                <input id="title" type="text" maxLength={80} placeholder="Happy Birthday!"
-                  disabled={!!busy} value={titles[slots[selected].id] ?? ""}
-                  onChange={(e) =>
-                    retitle({ ...titles, [slots[selected].id]: e.target.value })} />
-                <button className="secondary" disabled={!!busy} onClick={() => {
-                  const text = titles[slots[selected].id] ?? "";
-                  retitle(Object.fromEntries(slots.map((slot) => [slot.id, text])));
-                }}>Use on all slots</button>
+                <button className="secondary" disabled={!media[slots[selected].id]?.url}
+                  onClick={() => editSlot(selected, "text")}>
+                  Aa Text &amp; stickers on slot {slots[selected].id}
+                  {layers[slots[selected].id]?.length ? ` (${layers[slots[selected].id].length})` : ""}
+                </button>
+                {!media[slots[selected].id]?.url && <small>Add a photo or video to this slot first.</small>}
               </div>
             )}
+            {joint !== null && slots[joint] && (
+              <div className="title-box">
+                <label htmlFor="blend">Transition into slot {slots[joint].id}</label>
+                <select id="blend" value={transitions[slots[joint].id]?.type ?? "none"}
+                  onChange={(e) => {
+                    setTransitions({ ...transitions, [slots[joint].id]: {
+                      duration: 0.4, ...transitions[slots[joint].id], type: e.target.value } });
+                    setVideo("");
+                  }}>
+                  {moves.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                </select>
+                {(transitions[slots[joint].id]?.type ?? "none") !== "none" && (
+                  <>
+                    <label className="slider wide">
+                      <span>Length <b>{(transitions[slots[joint].id]?.duration ?? 0.4).toFixed(1)}s</b></span>
+                      <input type="range" min="0.1" max="1.5" step="0.05"
+                        value={transitions[slots[joint].id]?.duration ?? 0.4}
+                        onChange={(e) => {
+                          setTransitions({ ...transitions, [slots[joint].id]: {
+                            ...transitions[slots[joint].id], duration: Number(e.target.value) } });
+                          setVideo("");
+                        }} />
+                    </label>
+                    <button className="secondary" onClick={() => {
+                      const blend = transitions[slots[joint].id];
+                      setTransitions(Object.fromEntries(slots.slice(1).map((slot) => [slot.id, blend])));
+                      setVideo("");
+                    }}>Use for all cuts</button>
+                  </>
+                )}
+                <small>Blends the end of the slot before into this one. Shown in the export, not the preview.
+                  Very short slots shorten the blend.</small>
+              </div>
+            )}
+            {media[slots[selected]?.id] && selected < slots.length - 1 && (
+              <div className="title-box">
+                <label>Use slot {slots[selected].id}&apos;s photo again</label>
+                <div className="row">
+                  <span>in the next</span>
+                  <input type="number" min="1" max={slots.length} value={copies} aria-label="Number of slots"
+                    onChange={(e) => setCopies(Math.max(1, Number(e.target.value) || 1))} />
+                  <span>slots,</span>
+                  <select value={gap} aria-label="Spacing" onChange={(e) => setGap(Number(e.target.value))}>
+                    <option value={1}>one after another</option>
+                    <option value={2}>every other slot</option>
+                    <option value={3}>every third slot</option>
+                  </select>
+                </div>
+                <button className="secondary" disabled={!!busy} onClick={copyForward}>Copy photo</button>
+                <small>Replaces what is in those slots. Use &quot;every other&quot; to alternate two photos.</small>
+              </div>
+            )}
+            <div className="row">
+              <button className="secondary" disabled={!media[slots[selected]?.id]?.url}
+                onClick={() => editSlot(selected)}>✎ Edit slot {slots[selected]?.id}</button>
+              <label className="button secondary">
+                ✎ Edit a file first
+                <input type="file" accept={ACCEPT} onChange={(e) => {
+                  if (e.target.files[0]) editFirst(e.target.files[0]);
+                  e.target.value = "";
+                }} />
+              </label>
+            </div>
             <label className="button secondary">
               Add photos or videos
               <input type="file" multiple accept={ACCEPT} onChange={(e) => {
@@ -228,6 +429,7 @@ export default function App() {
             {template.titles?.length > 0 ? (
               <fieldset className="originals" disabled={!!busy}>
                 <legend>Keep the reel&apos;s titles?</legend>
+                {changed && <small>You changed the timeline. These titles keep their original times.</small>}
                 <button type="button" className="secondary" onClick={() => {
                   setKept(kept.length === template.titles.length
                     ? [] : template.titles.map((t) => t.id));
@@ -256,40 +458,52 @@ export default function App() {
                   : "To find this reel's titles, make the template again from its link."}
               </p>
             )}
-            {template.audio ? (
-              <label className="toggle">
-                <input type="checkbox" checked={useAudio} disabled={!!busy}
-                  onChange={(e) => { setUseAudio(e.target.checked); setVideo(""); }} />
-                <span>
-                  Use the reel&apos;s audio
-                  <small>It belongs to its creator. Instagram may mute it.</small>
-                </span>
-              </label>
-            ) : (
-              <p className="hint">No saved audio. Make the template again from its link.</p>
-            )}
+            <SoundPanel tracks={tracks} disabled={!!busy}
+              reelUrl={template.audio ? api.audioUrl(template.id) : null}
+              onChange={(next) => { setTracks(next); setVideo(""); }} />
+            <div className="title-box">
+              <label htmlFor="quality">Resolution</label>
+              <select id="quality" value={quality} disabled={!!busy}
+                onChange={(e) => { setQuality(Number(e.target.value)); setVideo(""); }}>
+                {QUALITIES.map((q) => (
+                  <option key={q} value={q}>{q}p · {sizeAt(template, q)}</option>
+                ))}
+              </select>
+            </div>
             <button disabled={!!busy || !filled || (filled < slots.length && !repeat)}
               onClick={exportReel}>Export reel</button>
             {video && (
               <div className="result">
                 <video src={video} key={video} controls playsInline />
                 <a className="button" href={`${video}/download`} download="reel.mp4">Download</a>
-                <button type="button" className="secondary" disabled={!!busy}
-                  onClick={() => run("Opening Finder…", () => api.revealRender(video))}>
-                  Show in Finder
-                </button>
-                <p className="hint">
-                  Saved on your Mac in <code>ui/backend/output/</code>. If Download does nothing,
-                  use Show in Finder, or open this page in Chrome or Safari.
-                </p>
-                {!useAudio && <p className="hint">Silent video. Add music when you post.</p>}
+                <p className="hint">Saved only when you press Download.</p>
+                {!tracks.length && <p className="hint">Silent video. Add music when you post.</p>}
               </div>
             )}
           </aside>
 
+          <TimelineBar slots={arranged} media={media} selectedId={barSel} total={totalLength(plan)}
+            changed={changed} disabled={!!busy} onSelect={pickOnBar}
+            onResize={(id, length) => rearrange(resize(plan, id, length))} onMove={moveSlot}
+            onSplit={cutSlot} onDuplicate={copySlot} onDelete={deleteSlot} onInsert={addSlot}
+            onReset={() => { rearrange(planFromTemplate(template.slots)); setBarSel(null); setSelected(0); }} />
+
           <Timeline templateId={template.id} slots={slots} media={media} selected={selected}
-            onSelect={setSelected} onFiles={addFiles} onSwap={swap} onRemove={remove} />
+            onSelect={setSelected} onFiles={addFiles} onSwap={swap} onRemove={removeMedia} onEdit={editSlot} layers={layers} fonts={fonts}
+            transitions={transitions} joint={joint} onJoint={(i) => setJoint(joint === i ? null : i)}
+            ratio={template.width / template.height} />
         </main>
+      )}
+      {editing && (
+        <ClipEditor item={editing.item} edit={editing.item.edit} fonts={fonts} startTab={editing.startTab}
+          layers={layers[slots[editing.slotIndex ?? editing.target]?.id] ?? []}
+          onApplyAll={(stack) => {
+            setLayers(Object.fromEntries(slots.map((slot) => [slot.id, copyLayers(stack)])));
+            setVideo("");
+          }}
+          ratio={template.width / template.height}
+          confirm={editing.slotIndex === null ? `Add to slot ${slots[editing.target]?.id}` : "Apply"}
+          onSave={saveEdit} onCancel={() => setEditing(null)} />
       )}
     </div>
   );

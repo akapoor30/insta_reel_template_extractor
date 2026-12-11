@@ -37,7 +37,7 @@ def _rhythmic(times: list[float]) -> list[bool]:
 def build_slots(
     duration: float,
     cuts: list[tuple[float, float] | float],
-    shortest: float = 0.1,
+    shortest: float = 0.09,
     short: float = 0.3,
     sure: float = 0.45,
     clear: float = 0.2,
@@ -51,7 +51,7 @@ def build_slots(
     - A fainter cut (at least `faint`) is taken only when changes arrive at a steady
       pace several times in a row, as in a photo flip where pictures blend.
     """
-    events = _strongest_only([(c, 1.0) if isinstance(c, float) else c for c in cuts], 0.17)
+    events = _strongest_only([(c, 1.0) if isinstance(c, float) else c for c in cuts], 0.08)
     events = [event for event in events if event[1] >= faint]
     rhythm = _rhythmic([time for time, _ in events])
     edges = [0.0]

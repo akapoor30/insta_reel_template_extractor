@@ -4,6 +4,6 @@ Local web app: `backend/` (FastAPI) and `frontend/` (React + Vite). Needs Python
 
     ./run.sh
 
-Then open http://127.0.0.1:8000. Exported videos are kept in `backend/output/`.
+Then open http://127.0.0.1:8000. Exports are not saved on disk: you play them, then press Download.
 
 For front-end development, keep `run.sh` running and start `npm run dev` in `frontend/`.

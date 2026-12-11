@@ -1,4 +1,5 @@
 -e ../../analyzer
+-e ../../editor
 -e ../../builder
 fastapi
 uvicorn

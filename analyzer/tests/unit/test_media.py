@@ -59,3 +59,23 @@ def test_steady_faint_changes_are_slots_but_lone_ones_are_not():
     beat = [(3.0 + 0.3 * i, 0.1) for i in range(6)]
     assert len(build_slots(8.0, beat)) == 7
     assert len(build_slots(8.0, [(2.0, 0.1), (5.0, 0.09)])) == 1
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_frame_after_the_picture_ends_uses_the_last_frame(tmp_path):
+    video = tmp_path / "clip.mp4"  # one second of picture, two seconds of sound
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:size=180x320:duration=1",
+         "-f", "lavfi", "-i", "sine=duration=2", str(video)],
+        check=True,
+    )
+    from reel_analyzer.media import save_frame
+    save_frame(video, 1.5, tmp_path / "late.jpg")
+    assert (tmp_path / "late.jpg").is_file()
+
+
+def test_two_photos_flipping_every_tenth_of_a_second_are_all_slots():
+    cuts = [(round(0.1 * n, 3), 0.59) for n in range(1, 72)]
+    slots = build_slots(7.2, cuts)
+    assert len(slots) == 72
+    assert all(s["type"] == "media" for s in slots)

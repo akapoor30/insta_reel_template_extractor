@@ -1,3 +1,4 @@
+import { trackData } from "@editor";
 async function request(path, options = {}) {
   const response = await fetch(path, {
     ...options,
@@ -11,6 +12,8 @@ async function request(path, options = {}) {
 }
 
 export const listTemplates = () => request("/api/templates");
+export const listTransitions = () => request("/api/transitions");
+export const listFonts = () => request("/api/fonts");
 export const getTemplate = (id) => request(`/api/templates/${id}`);
 export const audioUrl = (id) => `/api/templates/${id}/audio`;
 export const titleUrl = (id, number) => `/api/templates/${id}/titles/${number}`;
@@ -38,16 +41,31 @@ export async function previewImage(file) {
   return URL.createObjectURL(await response.blob());
 }
 
-export const revealRender = (video) => request(`${video}/reveal`, { method: "POST" });
 
 export const deleteTemplate = (id) =>
   request(`/api/templates/${id}/delete`, { method: "POST" });
 
-export function renderReel(id, media, titles, useAudio, keepTitles) {
+export function renderReel(id, media, layers, transitions, tracks, keepTitles, quality, plan) {
   const form = new FormData();
   Object.entries(media).forEach(([slot, item]) => form.append(`slot_${slot}`, item.file));
-  Object.entries(titles).forEach(([slot, text]) => form.append(`text_${slot}`, text));
+  Object.entries(layers).forEach(([slot, stack]) => {
+    if (!media[slot] || !stack.length) return;
+    // The picture of a sticker travels as its own file; the rest is plain data.
+    form.append(`layers_${slot}`, JSON.stringify(stack.map(({ file, url, ...layer }) => layer)));
+    stack.filter((layer) => layer.kind === "image").forEach((layer) => form.append(`sticker_${layer.id}`, layer.file));
+  });
+  Object.entries(media).forEach(([slot, item]) => {
+    if (item.edit) form.append(`edit_${slot}`, JSON.stringify(item.edit));
+  });
+  Object.entries(transitions).forEach(([slot, blend]) => {
+    if (media[slot] && blend.type !== "none") form.append(`transition_${slot}`, JSON.stringify(blend));
+  });
   form.append("keep_titles", keepTitles.join(","));
-  if (useAudio) form.append("use_audio", "1");
+  form.append("quality", String(quality));
+  form.append("timeline", JSON.stringify(plan.map(({ id, type, length }) => ({ id: String(id), type, length }))));
+  if (tracks.length) {
+    form.append("audio_tracks", JSON.stringify(trackData(tracks)));
+    tracks.filter((t) => t.kind !== "reel").forEach((t) => form.append(`track_${t.id}`, t.file));
+  }
   return request(`/api/templates/${id}/render`, { method: "POST", body: form });
 }
